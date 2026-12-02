@@ -54,6 +54,7 @@ public class MinimapHudOverlay {
     private static final int MARGIN = 6;
 
     private static double frameX;
+    private static MinimapShape edgeShape = MinimapShape.CIRCLE;
     private static double frameZ;
     private static float frameYaw;
 
@@ -153,6 +154,7 @@ public class MinimapHudOverlay {
 
         GuiGraphics g = event.getGuiGraphics();
         MinimapShape shape = SolarisConfig.MINIMAP_SHAPE.get();
+        edgeShape = shape;
         int cx = x + screenSize / 2;
         int cy = y + screenSize / 2;
 
@@ -394,9 +396,46 @@ public class MinimapHudOverlay {
         }
 
         int edge = radius - 6;
-        int ex = cx + (int) Math.round(Math.cos(angle) * edge);
-        int ey = cy + (int) Math.round(Math.sin(angle) * edge);
+        double dirX = Math.cos(angle);
+        double dirY = Math.sin(angle);
+        double t = edgeDistance(edgeShape, dirX, dirY, radius, edge);
+        int ex = cx + (int) Math.round(dirX * t);
+        int ey = cy + (int) Math.round(dirY * t);
         return new int[] { ex, ey };
+    }
+
+    /**
+     * Distance from the minimap centre to the shape's border (inset by 6px) along a direction, so off-screen
+     * markers sit on the actual edge of a square, diamond or hexagon minimap instead of on a circle.
+     */
+    private static double edgeDistance(MinimapShape shape, double dirX, double dirY, int radius, int edge) {
+        if (shape == MinimapShape.SQUARE) {
+            double ax = Math.abs(dirX);
+            double ay = Math.abs(dirY);
+            double tx = ax > 1e-9 ? edge / ax : Double.MAX_VALUE;
+            double ty = ay > 1e-9 ? edge / ay : Double.MAX_VALUE;
+            return Math.min(tx, ty);
+        }
+        if (!shape.isPolygon()) return edge;
+
+        // Polygon vertices are normalised to the 0..1 box, so scale them about the centre to the inset size.
+        float[][] verts = shape.vertices();
+        int n = verts.length;
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i < n; i++) {
+            double ax = (verts[i][0] - 0.5) * 2.0 * edge;
+            double ay = (verts[i][1] - 0.5) * 2.0 * edge;
+            double bx = (verts[(i + 1) % n][0] - 0.5) * 2.0 * edge;
+            double by = (verts[(i + 1) % n][1] - 0.5) * 2.0 * edge;
+            double ex = bx - ax;
+            double ey = by - ay;
+            double denom = dirX * ey - dirY * ex;
+            if (Math.abs(denom) < 1e-9) continue;
+            double t = (ax * ey - ay * ex) / denom;
+            double u = (ax * dirY - ay * dirX) / denom;
+            if (t > 0 && u >= -1e-9 && u <= 1 + 1e-9 && t < best) best = t;
+        }
+        return best == Double.MAX_VALUE ? edge : best;
     }
 
     private static final int HOVER_RADIUS_SQ = 5 * 5;
